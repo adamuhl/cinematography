@@ -40,7 +40,7 @@ export const privateReelType = defineType({
       name: "passwordHash",
       title: "Password",
       type: "string",
-      description: "Optional. Leave blank for a direct-access link. The password itself is never stored; only a one-way fingerprint is saved.",
+      description: "Optional. Set a password to protect the page. Studio saves an encrypted copy for you to resend later.",
       components: { input: ReelPasswordInput },
     }),
     defineField({

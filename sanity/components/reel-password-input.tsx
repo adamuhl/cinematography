@@ -1,53 +1,18 @@
 "use client";
 
-import { useState, useSyncExternalStore, type CSSProperties } from "react";
-import { getPublishedId, set, unset, useEditState, useFormValue, type StringInputProps } from "sanity";
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
+import {
+  getPublishedId, set, unset, useClient, useCurrentUser, useEditState, useFormValue, type StringInputProps,
+} from "sanity";
+import { hashPassword, matchesPassword, reelCopyStore } from "../lib/reel-copy";
 
-async function hashPassword(password: string) {
-  const iterations = 210_000;
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const digest = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
-    key,
-    256,
-  );
-  const toHex = (bytes: Uint8Array) =>
-    Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `pbkdf2:${iterations}:${toHex(salt)}:${toHex(new Uint8Array(digest))}`;
-}
+const studioApi = { apiVersion: "2025-02-19" };
 
-// Publishing can remount the input. Keep only the latest password in this tab,
-// bound to the exact document and hash. Never write it to Sanity or web storage.
-type RecentPassword = { id: string; hash: string; password: string; expires: number };
-let recent: RecentPassword | undefined;
-let expiryTimer: ReturnType<typeof setTimeout> | undefined;
-const listeners = new Set<() => void>();
-const lifetime = 10 * 60 * 1000;
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-function remember(value?: RecentPassword) {
-  clearTimeout(expiryTimer);
-  recent = value;
-  if (value) expiryTimer = setTimeout(() => remember(), lifetime);
-  listeners.forEach((listener) => listener());
-}
-
-function currentPassword(id: string, hash?: string) {
-  if (recent && recent.id === id && recent.hash === hash && Date.now() < recent.expires) {
-    return recent.password;
-  }
-}
+type CopyState = {
+  hash: string;
+  password?: string;
+  status: "saved" | "missing" | "temporary" | "unavailable";
+};
 
 const control: CSSProperties = {
   border: "1px solid #8888", borderRadius: 4, padding: "10px 12px", font: "inherit",
@@ -60,17 +25,39 @@ const hint: CSSProperties = { margin: 0, fontSize: 13, lineHeight: 1.45 };
 export function ReelPasswordInput(props: StringInputProps) {
   const id = useFormValue(["_id"]);
   const documentId = typeof id === "string" ? getPublishedId(id) : "";
-  return <ReelFields key={documentId} {...props} documentId={documentId} />;
+  const userId = useCurrentUser()?.id ?? "";
+  return <ReelFields key={JSON.stringify([userId, documentId])} {...props} documentId={documentId} userId={userId} />;
 }
 
-function ReelFields({ documentId, value, onChange, readOnly, id }: StringInputProps & { documentId: string }) {
+function ReelFields({ documentId, userId, value, onChange, readOnly, id }: StringInputProps & {
+  documentId: string; userId: string;
+}) {
+  const client = useClient(studioApi);
+  const store = useMemo(() => reelCopyStore(client.withConfig({ useCdn: false }), userId, documentId),
+    [client, userId, documentId]);
+  const [saved, setSaved] = useState<CopyState>();
+  const [replacing, setReplacing] = useState(false);
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const slug = useFormValue(["slug", "current"]);
   const active = useFormValue(["active"]);
   const expiration = useFormValue(["expiresAt"]);
-  const hasPassword = useSyncExternalStore(subscribe, () => !!currentPassword(documentId, value), () => false);
+  const current = saved?.hash === value && value ? saved : undefined;
+  const loading = !!value && !current;
+  const rememberExisting = !!value && !current?.password && !replacing;
+
+  useEffect(() => {
+    if (!value || !userId || !documentId || saving || current) return;
+    let cancelled = false;
+    store.load(value).then((found) => {
+      if (!cancelled) setSaved({ hash: value, password: found, status: found ? "saved" : "missing" });
+    }).catch(() => {
+      if (!cancelled) setSaved({ hash: value, status: "unavailable" });
+    });
+    return () => { cancelled = true; };
+  }, [value, store, current, userId, documentId, saving]);
+
   const link = typeof slug === "string" && slug.trim() && !/[/?#]/.test(slug) && slug !== "." && slug !== ".."
     ? `https://adamuhl.com/reel/${encodeURIComponent(slug)}`
     : "";
@@ -89,20 +76,51 @@ function ReelFields({ documentId, value, onChange, readOnly, id }: StringInputPr
 
   const savePassword = async () => {
     const trimmed = password.trim();
-    if (!trimmed || saving || readOnly || !documentId) return;
+    if (!trimmed || saving || loading || readOnly || !documentId || !userId) return;
     setSaving(true);
-    setError(false);
+    setError("");
     try {
-      const hash = await hashPassword(trimmed);
-      onChange(set(hash));
-      remember({ id: documentId, hash, password: trimmed, expires: Date.now() + lifetime });
+      if (rememberExisting && value && !await matchesPassword(trimmed, value)) {
+        setError("That password doesn’t match. Try again or choose Change password.");
+        return;
+      }
+      const hash = rememberExisting && value ? value : await hashPassword(trimmed);
+      let status: CopyState["status"] = "saved";
+      try {
+        await store.save(hash, trimmed);
+      } catch {
+        status = "temporary";
+      }
+      setSaved({ hash, password: trimmed, status });
+      if (!rememberExisting) onChange(set(hash));
       setPassword("");
+      setReplacing(false);
     } catch {
-      setError(true);
+      setError("Couldn’t save the password. Try again.");
     } finally {
       setSaving(false);
     }
   };
+
+  async function removePassword() {
+    if (readOnly || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await store.remove();
+    } catch {
+      setError("Couldn’t clear the saved copy. Check your connection and try removing it again.");
+      setSaving(false);
+      return;
+    }
+    setSaved(undefined);
+    setPassword("");
+    setReplacing(false);
+    onChange(unset());
+    setSaving(false);
+  }
+
+  const action = rememberExisting ? "Remember password" : value ? "Replace password" : "Set password";
 
   return (
     <div style={{ display: "grid", gap: 10 }}>
@@ -110,10 +128,10 @@ function ReelFields({ documentId, value, onChange, readOnly, id }: StringInputPr
         id={id}
         type="password"
         autoComplete="new-password"
-        readOnly={readOnly || saving}
+        readOnly={readOnly || saving || loading}
         value={password}
-        placeholder={value ? "Enter a new password to replace the current one" : "Enter a password"}
-        onChange={(event) => { setPassword(event.currentTarget.value); setError(false); }}
+        placeholder={rememberExisting ? "Enter the existing password once" : value ? "Enter a new password" : "Enter a password"}
+        onChange={(event) => { setPassword(event.currentTarget.value); setError(""); }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
@@ -126,36 +144,42 @@ function ReelFields({ documentId, value, onChange, readOnly, id }: StringInputPr
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <button
             type="button"
-            disabled={!password.trim() || saving || !documentId}
+            disabled={!password.trim() || saving || loading || !documentId || !userId}
             onClick={savePassword}
             style={{ ...button, opacity: password.trim() && !saving ? 1 : 0.55 }}
           >
-            {saving ? "Saving…" : value ? "Replace password" : "Set password"}
+            {saving ? "Saving…" : action}
           </button>
-          {value && (
+          {value && !loading && !current?.password && (
             <button
               type="button"
               disabled={saving}
-              onClick={() => {
-                onChange(unset());
-                if (recent?.id === documentId) remember();
-                setPassword("");
-                setError(false);
-              }}
+              onClick={() => { setReplacing(!replacing); setPassword(""); setError(""); }}
               style={button}
             >
+              {replacing ? "Use existing password" : "Change password"}
+            </button>
+          )}
+          {value && (
+            <button type="button" disabled={saving} onClick={removePassword} style={button}>
               Remove password
             </button>
           )}
         </div>
       )}
-      {error && <p role="alert" style={hint}>Couldn’t set the password. Try again.</p>}
-      {value && !pending && (
-        <p style={hint}>
-          {hasPassword
-            ? "Password set. You can copy it for 10 minutes in this tab, until you reload or set another password."
-            : "A password is set. Sanity can’t recover it. You can still copy the link."}
-        </p>
+      {error && <p role="alert" style={hint}>{error}</p>}
+      {loading && !saving && <p style={hint}>Checking for your saved copy…</p>}
+      {current?.status === "temporary" && (
+        <p role="alert" style={hint}>Couldn’t save a copy for later. Copy it now before leaving this reel.</p>
+      )}
+      {current?.status === "unavailable" && (
+        <p role="alert" style={hint}>Couldn’t load your saved copy. Reload to retry or enter the existing password.</p>
+      )}
+      {current?.status === "missing" && !replacing && (
+        <p style={hint}>Enter this reel’s password once and click Remember password. The link and password stay the same.</p>
+      )}
+      {current?.status === "saved" && !pending && (
+        <p style={hint}>Saved for later. Reopen this reel with the same Sanity account to copy it again.</p>
       )}
       {!link ? (
         <p style={hint}>Fill in Private link above to copy the reel address.</p>
@@ -167,31 +191,27 @@ function ReelFields({ documentId, value, onChange, readOnly, id }: StringInputPr
         <p style={hint}>Save or clear the password field before copying.</p>
       ) : documentId ? (
         <CopyReel
-          key={JSON.stringify([link, value, hasPassword])}
+          key={JSON.stringify([link, value, current?.status])}
           documentId={documentId}
           link={link}
-          hash={value}
-          hasPassword={hasPassword}
+          savedPassword={current?.password}
         />
       ) : null}
     </div>
   );
 }
 
-function CopyReel({ documentId, link, hash, hasPassword }: {
-  documentId: string; link: string; hash?: string; hasPassword: boolean;
+function CopyReel({ documentId, link, savedPassword }: {
+  documentId: string; link: string; savedPassword?: string;
 }) {
   const { published, draft, ready } = useEditState(documentId, "privateReel");
-  const [result, setResult] = useState<"link" | "both" | "manual" | "expired" | null>(null);
+  const [result, setResult] = useState<"link" | "both" | "manual" | null>(null);
   const [manualPassword, setManualPassword] = useState(false);
   const reminder = !ready || !published || draft;
 
   async function copy(includePassword: boolean) {
-    const password = includePassword ? currentPassword(documentId, hash) : undefined;
-    if (includePassword && !password) {
-      setResult("expired");
-      return;
-    }
+    const password = includePassword ? savedPassword : undefined;
+    if (includePassword && !password) return;
     try {
       await navigator.clipboard.writeText(password ? `${link}\nPassword: ${password}` : link);
       setResult(password ? "both" : "link");
@@ -206,15 +226,14 @@ function CopyReel({ documentId, link, hash, hasPassword }: {
       <strong style={{ fontSize: 14 }}>Share reel</strong>
       <span style={{ ...hint, overflowWrap: "anywhere" }}>{link}</span>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {hasPassword && (
+        {savedPassword && (
           <button type="button" style={primary} onClick={() => copy(true)}>Copy link &amp; password</button>
         )}
-        <button type="button" style={hasPassword ? button : primary} onClick={() => copy(false)}>Copy link</button>
+        <button type="button" style={savedPassword ? button : primary} onClick={() => copy(false)}>Copy link</button>
       </div>
       <div role="status" style={hint}>
         {result === "both" && "Link and password copied. "}
         {result === "link" && "Link copied. "}
-        {result === "expired" && "The password copy window has closed. "}
         {reminder && "Publish the reel before sending it."}
       </div>
       {result === "manual" && (
@@ -224,7 +243,7 @@ function CopyReel({ documentId, link, hash, hasPassword }: {
             readOnly
             rows={3}
             onFocus={(event) => event.currentTarget.select()}
-            value={manualPassword ? `${link}\nPassword: ${currentPassword(documentId, hash) ?? ""}` : link}
+            value={manualPassword ? `${link}\nPassword: ${savedPassword}` : link}
             style={{ ...control, width: "100%", marginTop: 6, boxSizing: "border-box" }}
           />
         </label>

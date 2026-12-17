@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --no-warnings --experimental-strip-types scripts/verify-project-visibility.mjs && node --no-warnings --experimental-strip-types scripts/verify-project-video.mjs && node --no-warnings --experimental-strip-types scripts/verify-site-settings.mjs"
+    "test": "node --no-warnings --experimental-strip-types scripts/verify-project-visibility.mjs && node --no-warnings --experimental-strip-types scripts/verify-project-video.mjs && node --no-warnings --experimental-strip-types scripts/verify-site-settings.mjs && node --no-warnings --experimental-strip-types scripts/verify-reel-copy.mjs"
   },
   "dependencies": {
     "@mux/mux-player-react": "3.13.2",
