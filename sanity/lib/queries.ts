@@ -138,6 +138,7 @@ export const privateReelBySlugQuery = defineQuery(`
     intro,
     active,
     expiresAt,
+    makeVideosDownloadable,
     passwordHash,
     projects[]->{
       ${projectFields}

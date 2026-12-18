@@ -555,6 +555,31 @@ button:hover { opacity: .55; }
 .private-reel-project h2 span { color: var(--muted); }
 .private-reel-videos { display: grid; gap: clamp(44px, 8vh, 80px); }
 .private-reel-video-entry > p { width: min(77.5vw, 100%); margin: 8px auto 0; color: var(--muted); }
+.reel-video-caption {
+  width: min(77.5vw, 100%);
+  margin: 8px auto 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.reel-video-caption p { color: var(--muted); margin: 0; }
+.reel-download { margin-left: auto; display: grid; justify-items: end; gap: 6px; }
+.reel-download button, .reel-download a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #646461;
+  color: var(--white);
+  background: transparent;
+  min-height: 40px;
+  padding: 0 14px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.reel-download button:hover, .reel-download a:hover { color: var(--black); background: var(--white); }
+.reel-download span { max-width: 42ch; text-align: right; line-height: 1.5; color: #c3c3bf; }
+.reel-download span:empty { display: none; }
 .private-reel-video {
   --video-aspect: 1.7778;
   width: min(77.5vw, 100%, calc((100svh - 100px) * var(--video-aspect)));
@@ -784,7 +809,8 @@ button:hover { opacity: .55; }
   .private-reel { width: calc(100% - 20px); padding: 24px 0 80px; }
   .private-reel-header { grid-template-columns: 1fr; gap: 36px; }
   .private-reel-projects { margin-top: 40px; gap: 72px; }
-  .private-reel-project h2, .private-reel-video-entry > p { width: 100%; }
+  .private-reel-project h2, .private-reel-video-entry > p, .reel-video-caption { width: 100%; }
+  .reel-download button, .reel-download a { min-height: 44px; }
   .private-reel-video { width: 100%; }
   .contact {
     min-height: 0;

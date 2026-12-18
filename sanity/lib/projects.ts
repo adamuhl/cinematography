@@ -292,18 +292,22 @@ export async function getProjectSlugs() {
 }
 
 export type PrivateReel = {
+  makeVideosDownloadable: boolean;
   title: string;
   intro?: string;
   passwordHash?: string;
   projects: Project[];
 };
 
+const reelClient = sanityClient.withConfig({ useCdn: false });
+
 export async function getPrivateReel(slug: string): Promise<PrivateReel | null> {
   try {
-    const result = await sanityClient.fetch<{
+    const result = await reelClient.fetch<{
       title?: string;
       intro?: string;
       active?: boolean;
+      makeVideosDownloadable?: boolean;
       expiresAt?: string;
       passwordHash?: string;
       projects?: SanityProject[];
@@ -314,6 +318,7 @@ export async function getPrivateReel(slug: string): Promise<PrivateReel | null> 
 
     return {
       title: result.title,
+      makeVideosDownloadable: result.makeVideosDownloadable === true,
       intro: result.intro,
       passwordHash: result.passwordHash,
       projects: (result.projects ?? []).map(normalizeProject).filter((project): project is Project => project !== null),

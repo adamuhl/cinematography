@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { getPrivateReel } from "../../../sanity/lib/projects";
 import { PortfolioMuxPlayer } from "../../mux-video-player";
+import { downloadFilename } from "../../reel-download";
+import { ReelDownload } from "../../reel-download-button";
 import { reelCookieName, verifyReelSession } from "../../reel-auth";
 
 type ReelPageProps = {
@@ -80,7 +82,16 @@ export default async function ReelPage({ params, searchParams }: ReelPageProps) 
                         showTitle={false}
                       />
                     </div>
-                    {video.title ? <p>{video.title}</p> : null}
+                    {reel.makeVideosDownloadable ? (
+                      <div className="reel-video-caption">
+                        {video.title && <p>{video.title}</p>}
+                        <ReelDownload
+                          slug={slug}
+                          playbackId={video.playbackId!}
+                          filename={downloadFilename(project.title, video.title, index + 1, videos.length)}
+                        />
+                      </div>
+                    ) : video.title ? <p>{video.title}</p> : null}
                   </div>
                 ))}
               </div>

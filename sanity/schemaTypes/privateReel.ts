@@ -37,6 +37,13 @@ export const privateReelType = defineType({
       validation: (rule) => rule.required().min(1).unique(),
     }),
     defineField({
+      name: "makeVideosDownloadable",
+      title: "Make videos downloadable",
+      type: "boolean",
+      initialValue: false,
+      description: "Show a Download MP4 button under every video on this reel. Publish to apply. Turning this off won’t remove files clients have already saved.",
+    }),
+    defineField({
       name: "passwordHash",
       title: "Password",
       type: "string",

@@ -8,11 +8,12 @@
     "lint": "eslint .",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --no-warnings --experimental-strip-types scripts/verify-project-visibility.mjs && node --no-warnings --experimental-strip-types scripts/verify-project-video.mjs && node --no-warnings --experimental-strip-types scripts/verify-site-settings.mjs && node --no-warnings --experimental-strip-types scripts/verify-reel-copy.mjs"
+    "test": "node --no-warnings --experimental-strip-types scripts/verify-project-visibility.mjs && node --no-warnings --experimental-strip-types scripts/verify-project-video.mjs && node --no-warnings --experimental-strip-types scripts/verify-site-settings.mjs && node --no-warnings --experimental-strip-types scripts/verify-reel-copy.mjs && node --no-warnings --experimental-strip-types scripts/verify-reel-downloads.mjs"
   },
   "dependencies": {
     "@mux/mux-player-react": "3.13.2",
     "@sanity/image-url": "^2.1.1",
+    "mediabunny": "1.66.8",
     "next": "16.3.1",
     "next-sanity": "^13.3.3",
     "react": "19.2.8",
